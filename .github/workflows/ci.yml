@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: dtolnay/rust-toolchain@1.101.0
         with:
           components: rustfmt, clippy, rust-src
           targets: wasm32-unknown-unknown
@@ -49,7 +49,7 @@ jobs:
       # runner); the wasm32 target keeps its own linker.
       - uses: rui314/setup-mold@v1
         with:
-          mold-version: 3.0.0
+          mold-version: 3.1.0
           make-default: false
       - uses: mozilla-actions/sccache-action@v0.0.9
       - run: cargo fmt --all --check
@@ -65,7 +65,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: dtolnay/rust-toolchain@1.101.0
         with:
           components: rust-src
           targets: wasm32-unknown-unknown
@@ -73,13 +73,13 @@ jobs:
       # runner); the wasm32 target keeps its own linker.
       - uses: rui314/setup-mold@v1
         with:
-          mold-version: 3.0.0
+          mold-version: 3.1.0
           make-default: false
       - uses: mozilla-actions/sccache-action@v0.0.9
       # The tests are written and verified against Node 22.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
       - name: wasm-bindgen-cli ${{ env.WASM_BINDGEN_VERSION }}
         run: |
           mkdir -p "$HOME/.cargo/bin"

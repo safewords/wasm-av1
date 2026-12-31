@@ -12,8 +12,8 @@ wasm-opt into `pkg/`; between the two, the threads variants go through
 `tools/wasm-copy-guard` (a native tool with its own `Cargo.lock`, built by
 the script), which works around a WebKit bug
 ([variants-and-threading.md](./variants-and-threading.md)). CI proves the decoder on every push to `main`; a `v*`
-tag builds the tag, tests it, and publishes `@safewords/wasm-av1` to npm and
-to a GitHub Release. `pkg/` is committed so that a git dependency carries the
+tag builds the tag, tests it, and publishes `@safewords/wasm-av1` as
+a GitHub Release. `pkg/` is committed so that a git dependency carries the
 wasm. Nothing here deploys a service.
 
 ```mermaid
@@ -21,7 +21,7 @@ flowchart LR
   push[push to main] --> ci[ci.yml: fmt, clippy, cargo test,<br/>wasm tests, build.sh, node tests,<br/>npm publish --dry-run]
   tag[tag v*] --> rel[release.yml: build.sh, tests]
   rel --> gh[GitHub Release<br/>.tgz, pkg .zip, SHA256SUMS]
-  rel --> npm[npm @safewords/wasm-av1<br/>provenance]
+  rel --> npm[npm @safewords/wasm-av1<br/>provenance<br/>switched off for now]
   gh --> lewd[lewd-frontend<br/>installs the v0.2.2 .tgz by URL:<br/>the rav1d build]
 ```
 
@@ -35,7 +35,8 @@ flowchart LR
 | npm | `build`, `test`, `test:node`, `test:browser`, `bench`, `bench:browser`, `serve` | `package.json:52-60` |
 | Workflow | `ci.yml` | `push` to `main`, `workflow_dispatch` (`.github/workflows/ci.yml:12-20`); `docs/**` and `**/*.md` are paths-ignored since `bad92a8`, so a docs-only push runs nothing |
 | Workflow | `release.yml` | `push` of `v*` tags, or `workflow_dispatch` with a tag (`.github/workflows/release.yml:25-32`) |
-| Secret | `NPM_TOKEN` (repository secret, optional) | Otherwise npm trusted publishing (OIDC); with neither the npm step warns and the release still succeeds (`release.yml:126-150`) |
+| Variable | `PUBLISH_TO_NPM` (repository variable, not set) | `true` runs the npm step. Off since 2026-12-30: releases are on GitHub only (`release.yml`, "publish to npm") |
+| Secret | `NPM_TOKEN` (repository secret, optional) | For that step; otherwise npm trusted publishing (OIDC), and with neither it warns and the release still succeeds |
 
 Toolchain: Rust `1.101.0` with `rust-src` (`rust-toolchain.toml`),
 wasm-bindgen-cli `0.2.130`, binaryen `version_123`, Node 22, mold for native
@@ -60,7 +61,7 @@ libaom must agree or it aborts.
 `release.yml` checks the tag equals `package.json` and `Cargo.toml` versions
 (`55-63`), builds, runs `cargo test` and the Node tests, `npm pack`s, zips
 `pkg/`, writes `SHA256SUMS` and release notes with the rivet revision,
-creates or updates the GitHub Release, and publishes to npm unless
+creates or updates the GitHub Release, and publishes to npm, when `PUBLISH_TO_NPM` is on, unless
 that version already exists. To release: bump both versions, rebuild and
 commit `pkg/`, tag `vX.Y.Z`, push the tag.
 

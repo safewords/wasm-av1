@@ -116,8 +116,10 @@ rung selection, threads/isolation headers and serving. The demo page
 
 ## Consuming it
 
+Releases are on GitHub, not on the npm registry. npm installs one by its URL:
+
 ```bash
-npm install @safewords/wasm-av1
+npm install https://github.com/safewords/wasm-av1/releases/download/v0.3.3/safewords-wasm-av1-0.3.3.tgz
 ```
 
 The package is `js/` (the ESM API) + `pkg/` (the built `.wasm` variants and
@@ -128,9 +130,8 @@ bundler pick up `new Worker(new URL('./worker.js', import.meta.url))` or —
 more predictably — serve `js/` statically too and pass
 `workerUrl: '<baseUrl>js/worker.js'` (its imports are relative).
 
-Every `v*` tag is built, tested and published by `.github/workflows/release.yml`:
-to npm (with provenance), and on the GitHub Release as public, unauthenticated
-artefacts for consumers without a registry —
+Every `v*` tag is built, tested and published by `.github/workflows/release.yml`
+on the GitHub Release, as public, unauthenticated artefacts —
 `safewords-wasm-av1-<ver>.tgz` (the same `npm pack`, installable by URL:
 `"@safewords/wasm-av1": "https://github.com/safewords/wasm-av1/releases/download/v<ver>/safewords-wasm-av1-<ver>.tgz"`),
 `wasm-av1-pkg-<ver>.zip` (`pkg/` alone) and `SHA256SUMS`.

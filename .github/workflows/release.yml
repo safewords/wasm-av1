@@ -8,7 +8,8 @@
 #   wasm-av1-pkg-<ver>.zip          just pkg/ (the four .wasm variants, glue, thread-worker.js), for non-npm consumers
 #   SHA256SUMS
 #
-# npm (`npm install @safewords/wasm-av1`), with provenance. Credentials, in
+# npm, with provenance: only when the repository variable PUBLISH_TO_NPM is
+# `true`. It is not: releases are on GitHub only for now. Credentials, in
 # order of preference:
 #   1. npm trusted publishing (OIDC, no secret): on npmjs.com, package settings →
 #      Trusted publisher → GitHub Actions, repository safewords/wasm-av1, workflow
@@ -110,10 +111,10 @@ jobs:
             echo "AV1 decoding for the browser: rivet-av1 (rivet's own AV1 decoder) + rivet demux; baseline, SIMD and threads builds (the decoder's worker threads as Web Workers on a cross-origin-isolated page). See README.md."
             echo
             echo '```'
-            echo "npm install @safewords/wasm-av1@${VER}"
+            echo "npm install https://github.com/${{ github.repository }}/releases/download/${{ steps.v.outputs.tag }}/safewords-wasm-av1-${VER}.tgz"
             echo '```'
             echo
-            echo "or by URL, without a registry:"
+            echo "or in package.json:"
             echo
             echo '```json'
             echo "\"@safewords/wasm-av1\": \"https://github.com/${{ github.repository }}/releases/download/${{ steps.v.outputs.tag }}/safewords-wasm-av1-${VER}.tgz\""
@@ -135,6 +136,9 @@ jobs:
             gh release create "$TAG" --title "wasm-av1 $TAG" --notes-file RELEASE_NOTES.md safewords-wasm-av1-${VER}.tgz wasm-av1-pkg-${VER}.zip SHA256SUMS
           fi
       - name: publish to npm
+        # Off since 2026-12-30: releases are on GitHub only. The repository
+        # variable PUBLISH_TO_NPM=true turns it on again.
+        if: vars.PUBLISH_TO_NPM == 'true'
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |

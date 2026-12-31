@@ -10,6 +10,11 @@ A release is a `v*` tag matching the version in `package.json` and
 
 ## [Unreleased]
 
+### Changed
+
+- Releases are published on GitHub only for now, not to the npm registry. The
+  README and the release notes give the tarball's URL to install.
+
 ## [0.3.3] - 2026-12-30
 
 ### Fixed

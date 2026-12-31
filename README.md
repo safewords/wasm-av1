@@ -45,16 +45,18 @@ defects.
 ## What you get
 
 ```
-pkg/baseline/wasm_av1_bg.wasm      post-MVP wasm                     2.95 MB (1.03 MB gzip)  Chrome 96 / Firefox 89 / Safari 15
-pkg/simd/wasm_av1_bg.wasm          + simd128 kernels                 3.43 MB (1.15 MB gzip)  Chrome 91 / Firefox 89 / Safari 16.4
-pkg/threads/wasm_av1_bg.wasm       baseline + atomics/shared memory  2.99 MB (1.03 MB gzip)  + cross-origin isolation (Safari 15.2)
-pkg/simd-threads/wasm_av1_bg.wasm  simd + atomics/shared memory      3.47 MB (1.17 MB gzip)  + cross-origin isolation
+pkg/baseline/wasm_av1_bg.wasm      post-MVP wasm                     3.04 MB (1.06 MB gzip)  Chrome 96 / Firefox 89 / Safari 15
+pkg/simd/wasm_av1_bg.wasm          + simd128 kernels                 3.52 MB (1.19 MB gzip)  Chrome 91 / Firefox 89 / Safari 16.4
+pkg/threads/wasm_av1_bg.wasm       baseline + atomics/shared memory  3.10 MB (1.07 MB gzip)  + cross-origin isolation (Safari 15.2)
+pkg/simd-threads/wasm_av1_bg.wasm  simd + atomics/shared memory      3.58 MB (1.19 MB gzip)  + cross-origin isolation
 pkg/thread-worker.js               the Worker each decoder thread runs in
 js/                                ESM wrapper: loader + feature detection, Decoder, WebGL/2D renderers, Worker, Av1Player, HlsAv1Video
 ```
 
-Those sizes are CI's build of 0.3.2 with `wasm-opt -O3` (2026-11-14), which
-is what `pkg/` holds. 0.3.1 was 3.35 MB baseline and 4.51 MB SIMD, larger
+Those sizes are CI's build of 0.3.3 with `wasm-opt -O3` (2026-12-30), which
+is what `pkg/` holds: about 3% more than 0.3.2's (2.95 MB baseline, 3.43 MB
+SIMD), from a newer Rust and rivet; how much each adds was not measured.
+0.3.1 was 3.35 MB baseline and 4.51 MB SIMD, larger
 than 0.3.0's 3.00 and 3.69 MB because it linked rivet-av1's encoder and an
 inverse transform compiled for four block sizes; 0.3.2 takes rivet-av1
 without its `encoder` feature and with the transform compiled once for each

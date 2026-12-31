@@ -172,6 +172,12 @@ const defaultFetchText = async (url) => {
 };
 
 /**
+ * How long a segment that failed is left alone before it is asked for again,
+ * one wait per failure in a row. The failure after the last wait is fatal.
+ */
+const SEGMENT_RETRY_WAITS_MS = [500, 1000, 2000, 4000, 8000];
+
+/**
  * AV1-over-HLS video onto a canvas, clocked externally.
  *
  * Extends `Av1Player`'s loop with segment fetching (prefetch ahead of the
@@ -206,10 +212,17 @@ export class HlsAv1Video {
     this._pumping = false;
     this._generation = 0;
     this._switching = null;
+    this._clearFailures();
     /** Bandwidth from this player's own segment downloads (bits/s in `.estimate`). */
     this.bandwidth = new BandwidthEstimator({ defaultEstimate: opts.bandwidthEstimate ?? 0 });
     this._slowFetches = 0;
     this._fetches = 0;
+    /**
+     * Called with an `Error`. For a segment that could not be fetched or
+     * pushed, `error.fatal` says whether the player still tries: `false` while
+     * it waits to ask again, `true` once when it has given up. After that only
+     * `seek`, a variant switch or `start()` makes it ask again.
+     */
     this.onerror = opts.onerror ?? null;
     this.onvariant = null;
     this.player.onerror = (e) => this.onerror?.(e);
@@ -356,6 +369,7 @@ export class HlsAv1Video {
         this._samplesPushed = this._pushed.reduce((n, p) => n + p.samples, 0);
         this._nextSegment = b;
         this._pushedThrough = playlist.segments[b].start;
+        this._clearFailures(); // the new rung's segments are other files
         this.onvariant?.(this.variant);
         this._pump();
         return 'boundary';
@@ -369,6 +383,7 @@ export class HlsAv1Video {
   start() {
     if (!this.playlist) throw new Error('selectVariant() first');
     this.player.play();
+    if (this._gaveUp) this._clearFailures();
     this._pump();
     if (!this._tick) {
       this._tick = setInterval(() => this._pump(), 250);
@@ -407,11 +422,29 @@ export class HlsAv1Video {
     this._pushed = [];
     this._samplesPushed = 0;
     this.player._frameIndex = 0;
+    this._clearFailures();
+  }
+
+  _clearFailures() {
+    this._failures = 0; // of the segment at `_nextSegment`, in a row
+    this._retryAt = 0; // performance.now() before which it is not asked for again
+    this._gaveUp = false;
+  }
+
+  /** Wait longer after each failure of the same segment, and give up after the last wait. */
+  _segmentFailed(e) {
+    const error = e instanceof Error ? e : new Error(String(e?.message ?? e));
+    const wait = SEGMENT_RETRY_WAITS_MS[this._failures++];
+    this._gaveUp = wait === undefined;
+    if (!this._gaveUp) this._retryAt = performance.now() + wait;
+    error.fatal = this._gaveUp;
+    this.onerror?.(error);
   }
 
   /** Keep segments pushed `prefetchSeconds` ahead of the clock. */
   async _pump() {
     if (this._pumping || !this.playlist) return;
+    if (this._gaveUp || performance.now() < this._retryAt) return;
     this._pumping = true;
     const gen = this._generation;
     try {
@@ -439,12 +472,14 @@ export class HlsAv1Video {
         this._samplesPushed += range?.samples ?? 0;
         this._nextSegment++;
         this._pushedThrough = seg.start + seg.duration;
+        this._clearFailures();
       }
       if (gen === this._generation && this._nextSegment >= this.playlist.segments.length && this.playlist.endList) {
         this.player.src.endOfStream();
       }
     } catch (e) {
-      this.onerror?.(e);
+      // After a seek or a switch the segment that failed is no longer wanted.
+      if (gen === this._generation) this._segmentFailed(e);
     } finally {
       this._pumping = false;
     }

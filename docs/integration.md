@@ -51,9 +51,17 @@ const v = new HlsAv1Video(canvas, {
   prefetchSeconds: 8,
 });
 await v.selectVariant(master.variants.find((x) => x.av1 && x.height <= 720));
+v.onerror = (e) => { if (e.fatal) showPlaybackError(); };   // see below
 v.start();
 video.addEventListener('seeking', () => v.seek(video.currentTime));
 ```
+
+`onerror` hears every segment that could not be fetched or decoded. While
+`e.fatal` is `false` the player is still trying (after 0.5, 1, 2, 4 and 8 s),
+and most of the time the viewer sees nothing, because `prefetchSeconds` are
+already in hand. `e.fatal` is `true` once, when it has stopped trying: the
+picture will not come back by itself while the audio plays on, so stop, and
+offer to try again. `seek`, another variant or `start()` asks again.
 
 ```mermaid
 flowchart TD

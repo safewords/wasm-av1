@@ -395,3 +395,130 @@ test('BandwidthEstimator: two EWMAs, the estimate is the lower (a slow-down is b
   c.sample(1, 0);
   assert.equal(c.estimate, 123);
 });
+
+/**
+ * An `HlsAv1Video` of four 4 s segments with the decoder left out: only its
+ * asking for segments is under test. `fails(url)` says whether a fetch does.
+ * `run(ms)` lets time pass in the player's own 250 ms ticks.
+ */
+async function hlsWithoutDecoder(t, fails) {
+  const { HlsAv1Video } = await import('../js/hls.js');
+  let now = 1000;
+  let clock = 0;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const asked = [];
+  const errors = [];
+  const playlist = '#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MAP:URI="init.mp4"\n'
+    + [0, 1, 2, 3].map((i) => `#EXTINF:4,\nseg-${i}.m4s\n`).join('') + '#EXT-X-ENDLIST\n';
+  const v = new HlsAv1Video({ getContext: () => ({}) }, {
+    renderer: '2d',
+    clock: () => clock,
+    prefetchSeconds: 2,
+    onerror: (e) => errors.push({ message: e.message, fatal: e.fatal, at: now }),
+    fetchText: async () => playlist,
+    fetchBytes: async (url) => {
+      if (url.endsWith('init.mp4')) return new Uint8Array(1);
+      asked.push({ url: url.replace(/^.*\/r\//, ''), at: now });
+      if (fails(url)) throw new Error('HTTP 503');
+      return new Uint8Array(1);
+    },
+  });
+  v.player.init = async () => {};
+  v.player.openStream = async () => {};
+  v.player.play = () => {};
+  v.player.pause = () => {};
+  v.player.src = {
+    flush() {}, setInitSegment() {}, endOfStream() {},
+    pushSegment: async () => ({ samples: 1, firstPts: 0, lastPts: 0 }),
+    switchStream: async () => ({ ok: true }),
+  };
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const run = async (ms) => {
+    for (let passed = 0; passed < ms; passed += 250) {
+      now += 250;
+      t.mock.timers.tick(250);
+      await settle();
+    }
+  };
+  t.after(() => v.stop());
+  await v.selectVariant('https://media.test/r/720/index.m3u8');
+  v.start();
+  await settle();
+  return { v, asked, errors, run, settle, setClock: (seconds) => { clock = seconds; } };
+}
+
+test('HlsAv1Video: a segment that keeps failing is asked for after 0.5, 1, 2, 4 and 8 s, then never', async (t) => {
+  const { asked, errors, run } = await hlsWithoutDecoder(t, () => true);
+  await run(60_000);
+  assert.deepEqual([...new Set(asked.map((a) => a.url))], ['720/seg-0.m4s']);
+  const waits = asked.map((a, i) => a.at - (asked[i - 1]?.at ?? a.at));
+  assert.deepEqual(waits, [0, 500, 1000, 2000, 4000, 8000]);
+  assert.deepEqual(errors.map((e) => e.fatal), [false, false, false, false, false, true]);
+  assert.equal(errors.at(-1).message, 'HTTP 503', 'the last error is the cause itself');
+});
+
+test('HlsAv1Video: a segment that arrives in the end starts the count again', async (t) => {
+  let left = 4;
+  const { asked, errors, run, setClock } = await hlsWithoutDecoder(t, () => left-- > 0);
+  await run(10_000);
+  assert.equal(errors.length, 4);
+  assert.equal(asked.at(-1).url, '720/seg-0.m4s');
+  // The next segment fails too: it gets all its own tries, from the shortest wait.
+  left = Infinity;
+  setClock(3);
+  await run(60_000);
+  const next = asked.filter((a) => a.url === '720/seg-1.m4s');
+  assert.deepEqual(next.slice(1).map((a, i) => a.at - next[i].at), [500, 1000, 2000, 4000, 8000]);
+  assert.equal(errors.filter((e) => e.fatal).length, 1);
+});
+
+test('HlsAv1Video: a seek leaves the failing segment, and what it was waiting for, behind', async (t) => {
+  const { v, asked, errors, run, settle, setClock } = await hlsWithoutDecoder(t, (url) => url.endsWith('seg-0.m4s'));
+  await run(2_000);
+  const before = asked.length;
+  setClock(9);
+  v.seek(9);
+  await settle();
+  assert.equal(asked.at(-1).url, '720/seg-2.m4s', 'asked for at once, not after the wait');
+  await run(60_000);
+  assert.ok(asked.slice(before).every((a) => a.url !== '720/seg-0.m4s'));
+  assert.ok(errors.every((e) => !e.fatal));
+});
+
+test('HlsAv1Video: a failure that comes in after a seek says nothing about the segment now wanted', async (t) => {
+  let fail;
+  const { v, asked, errors, run, setClock } = await hlsWithoutDecoder(t, () => false);
+  v.fetchBytes = (url) => new Promise((resolve, reject) => {
+    asked.push({ url: url.replace(/^.*\/r\//, '') });
+    fail = () => reject(new Error('HTTP 503'));
+  });
+  setClock(3);
+  await run(250);
+  assert.equal(asked.at(-1).url, '720/seg-1.m4s');
+  setClock(13);
+  v.seek(13);
+  fail();
+  await run(500);
+  assert.equal(asked.at(-1).url, '720/seg-3.m4s', 'the next tick asks, with no wait');
+  assert.deepEqual(errors, []);
+});
+
+test('HlsAv1Video: after giving up, a seek or start() asks again, and so does another rung', async (t) => {
+  let down = true;
+  const { v, asked, errors, run } = await hlsWithoutDecoder(t, (url) => down && url.includes('/720/'));
+  const gaveUp = () => errors.filter((e) => e.fatal).length;
+  await run(20_000);
+  assert.equal(gaveUp(), 1);
+  for (const [i, again] of [() => v.seek(0), () => v.start()].entries()) {
+    const before = asked.length;
+    again();
+    await run(20_000);
+    assert.equal(asked.length - before, 6);
+    assert.equal(gaveUp(), i + 2);
+  }
+  assert.equal(await v.selectVariant('https://media.test/r/480/index.m3u8'), 'boundary');
+  await run(500);
+  assert.equal(asked.at(-1).url, '480/seg-0.m4s');
+  assert.equal(gaveUp(), 3);
+});
